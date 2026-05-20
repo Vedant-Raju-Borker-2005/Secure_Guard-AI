@@ -24,9 +24,30 @@ def run_detection_task(job_id: int):
             
             download(job.s3_key, video_path)
             
-            # Local Mock audio
-            with open(audio_path, 'w') as f:
-                f.write('mock audio')
+            # Extract actual audio from video using av
+            import av
+            try:
+                container = av.open(video_path)
+                audio_streams = [s for s in container.streams if s.type == 'audio']
+                if audio_streams:
+                    out_container = av.open(audio_path, 'w', format='wav')
+                    out_stream = out_container.add_stream('pcm_s16le', rate=16000)
+                    for frame in container.decode(audio_streams[0]):
+                        for packet in out_stream.encode(frame):
+                            out_container.mux(packet)
+                    for packet in out_stream.encode(None):
+                        out_container.mux(packet)
+                    out_container.close()
+                else:
+                    # Create an empty dummy file if no audio stream
+                    with open(audio_path, 'w') as f:
+                        pass
+                container.close()
+            except Exception as e:
+                print(f"Audio extraction failed: {e}")
+                # Fallback empty file
+                with open(audio_path, 'w') as f:
+                    pass
 
             v_score, v_meta = video_infer(video_path)
             a_score, a_meta = audio_infer(audio_path)
